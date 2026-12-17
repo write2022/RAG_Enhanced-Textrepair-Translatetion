@@ -5,12 +5,12 @@ import os
 import psycopg
 
 import json
-#dict_row 是 psycopg3 内置的行工厂函数，来自 psycopg.rows 子模块，不是你自己写的，也不是第三方库。
+#dict_row 是 psycopg3 内置的行工厂函数，来自 psycopg.rows 子模块
 from psycopg.rows import dict_row
 from config import PG_DSN
 
 # ALTER TABLE translate_task
-# ADD COLUMN IF NOT EXISTS task_type VARCHAR(20) DEFAULT 'text',  -- 标识 OCR/纯文本
+# ADD COLUMN IF NOT EXISTS task_type VARCHAR(20) DEFAULT 'test',  -- 标识 OCR/纯文本
 # ADD COLUMN IF NOT EXISTS candidates JSONB,                      -- 多候选存档
 # ADD COLUMN IF NOT EXISTS score FLOAT,                           -- 自检分数
 # ADD COLUMN IF NOT EXISTS rag_reference TEXT,                    -- RAG命中记录
@@ -39,8 +39,15 @@ def run_migrations():
     """
     数据库表结构自动升级（幂等执行）
     """
+
+    #第一行先调用建主表的方法，避免ALTER时报错
+    create_pg_table()
+
     # 提取成列表，方便后续继续追加新的 DDL 语句
     migrations = [
+        """
+               CREATE EXTENSION IF NOT EXISTS vector;
+        """,
         """
         ALTER TABLE translate_task 
         ADD COLUMN IF NOT EXISTS task_type VARCHAR(20) DEFAULT 'text',
@@ -48,6 +55,23 @@ def run_migrations():
         ADD COLUMN IF NOT EXISTS score FLOAT,
         ADD COLUMN IF NOT EXISTS rag_reference TEXT,
         ADD COLUMN IF NOT EXISTS error_type VARCHAR(50);
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS kb_terms (
+            id SERIAL PRIMARY KEY,
+            category VARCHAR(50) DEFAULT 'term',
+            source TEXT NOT NULL,
+            target TEXT NOT NULL,
+            embedding vector(1024),
+            fts tsvector GENERATED ALWAYS AS (
+                setweight(to_tsvector('simple', coalesce(source, '')), 'A') ||
+                setweight(to_tsvector('simple', coalesce(target, '')), 'B')
+            ) STORED,
+            UNIQUE(category, source, target)
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS idx_kb_terms_fts ON kb_terms USING GIN(fts);
         """
     ]
 
@@ -56,7 +80,7 @@ def run_migrations():
         for sql in migrations:
             cur.execute(sql)
     # 自动 commit
-    print("✅ 数据库表结构检查/升级完成")
+    print("数据库表结构检查/升级完成")
     create_dead_tasks_table()
 
 def insert_dead_task(task_id, original_msg, fail_reason, fail_stage, retry_count=0):
@@ -193,10 +217,7 @@ PG_SAVE_RESULT_SQL = """
 
 def get_pg_conn():
     """统一使用 config 中 PG_DSN 连接数据库"""
-    return psycopg.connect(
-        PG_DSN,
-        row_factory=dict_row,
-    )
+    return psycopg.connect(conninfo=PG_DSN, row_factory=dict_row)
 
 def create_pg_table():
     #get_pg_conn() 这一句自己就会抛异常（容器没起、密码错、驱动没装）。没有这行，finally 里 conn.close() 会撞上 NameError: name 'conn' is not defined——真正的错误被这个次生错误盖掉了，你排障时会看到一条完全无关的报错，非常坑。这是 try/finally 配资源变量的固定写法。

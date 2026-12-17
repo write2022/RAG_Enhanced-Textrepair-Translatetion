@@ -1,4 +1,4 @@
-import faiss
+# import faiss
 import numpy as np
 import requests
 import psycopg2
@@ -178,9 +178,9 @@ def get_embedding(text: str) -> np.ndarray:
     """调硅基流动，返回归一化后的向量"""
     # BGE‑large‑zh‑v1.5 安全字符上限，预留指令前缀空间
     MAX_INPUT_CHAR = 1000
-    # if len(text) > MAX_INPUT_CHAR:
-    #     print(f"[EMBED] 输入文本超长，原始长度{len(text)}，截断至{MAX_INPUT_CHAR}", flush=True)
-    #     text = text[:MAX_INPUT_CHAR]
+    # if len(test) > MAX_INPUT_CHAR:
+    #     print(f"[EMBED] 输入文本超长，原始长度{len(test)}，截断至{MAX_INPUT_CHAR}", flush=True)
+    #     test = test[:MAX_INPUT_CHAR]
     # 尝试在 1000 个字符内找最后一个标点符号，防止把话截断
     cut_idx = max(
         text.rfind('。', 0, MAX_INPUT_CHAR),
@@ -201,7 +201,7 @@ def get_embedding(text: str) -> np.ndarray:
     resp = requests.post(
         # SILICON_URL,
         # headers={"Authorization": f"Bearer {SILICON_API_KEY}"},
-        # json={"model": MODEL, "input": text},
+        # json={"model": MODEL, "input": test},
         # timeout=30,
         SILICON_EMBED_URL,
         headers={"Authorization": f"Bearer {SILICON_API_KEY}"},
@@ -214,60 +214,62 @@ def get_embedding(text: str) -> np.ndarray:
     norm_vec = vec / np.linalg.norm(vec)  # 归一化，配合内积=余弦
     return norm_vec
 
-def ingest(docs: list[str], category: str = "term"):
-    """
-    入库：docs 写进 PG，向量写进 Faiss，两边按插入顺序对齐
-    """
-    conn = psycopg2.connect(PG_DSN)
-    cur = conn.cursor()
 
-    index = faiss.IndexFlatIP(DIM)   # 内积，越大越相似
-    id_map = []  # 新增：记录每行对应的 PG id
+#faiss
+# def ingest(docs: list[str], category: str = "term"):
+#     """
+#     入库：docs 写进 PG，向量写进 Faiss，两边按插入顺序对齐
+#     """
+#     conn = psycopg2.connect(PG_DSN)
+#     cur = conn.cursor()
+#
+#     index = faiss.IndexFlatIP(DIM)   # 内积，越大越相似
+#     id_map = []  # 新增：记录每行对应的 PG id
+#
+#     for doc in docs:
+#         # 1. 先写 PG，拿到自增 id
+#         cur.execute(
+#             "INSERT INTO knowledge_base (content, category) VALUES (%s, %s) RETURNING id",
+#             (doc, category),
+#         )
+#         row_id = cur.fetchone()[0]
+#         id_map.append(row_id)  # 按顺序记录
+#
+#         # 2. 向量化，按顺序加进 Faiss
+#         vec = get_embedding(doc)
+#         index.add(vec.reshape(1, -1))
+#
+#         print(f"  [{row_id}] {doc[:30]}...")
+#
+#     conn.commit()
+#     cur.close()
+#     conn.close()
 
-    for doc in docs:
-        # 1. 先写 PG，拿到自增 id
-        cur.execute(
-            "INSERT INTO knowledge_base (content, category) VALUES (%s, %s) RETURNING id",
-            (doc, category),
-        )
-        row_id = cur.fetchone()[0]
-        id_map.append(row_id)  # 按顺序记录
+    # # 3. Faiss 索引落盘
+    # faiss.write_index(index, INDEX_FILE)
+    # with open("kb_ids.json", "w") as f:  # 新增：id 映射落盘
+    #     json.dump(id_map, f)
+    # print(f"入库完成，共 {len(docs)} 条，索引已存 {INDEX_FILE}")
 
-        # 2. 向量化，按顺序加进 Faiss
-        vec = get_embedding(doc)
-        index.add(vec.reshape(1, -1))
-
-        print(f"  [{row_id}] {doc[:30]}...")
-
-    conn.commit()
-    cur.close()
-    conn.close()
-
-    # 3. Faiss 索引落盘
-    faiss.write_index(index, INDEX_FILE)
-    with open("kb_ids.json", "w") as f:  # 新增：id 映射落盘
-        json.dump(id_map, f)
-    print(f"入库完成，共 {len(docs)} 条，索引已存 {INDEX_FILE}")
-
-#读取本地文档
-def build_kb_from_folder(folder: str):
-    """读取文件夹下所有 txt 文件，按行切片并入库"""
-    docs = []
-    if not os.path.exists(folder):
-        print(f"文件夹 {folder} 不存在！")
-        return
-
-    for filename in os.listdir(folder):
-        if filename.endswith('.txt'):
-            filepath = os.path.join(folder, filename)
-            with open(filepath, 'r', encoding='utf-8') as f:
-                for line in f:
-                    line = line.strip()
-                    if line:  # 跳过空行
-                        docs.append(line)
-
-    print(f"共加载 {len(docs)} 条文档，开始入库...")
-    ingest(docs, category="project_doc")
+#读取本地文档，写入 Faiss 和旧表 knowledge_base
+# def build_kb_from_folder(folder: str):
+#     """读取文件夹下所有 txt 文件，按行切片并入库"""
+#     docs = []
+#     if not os.path.exists(folder):
+#         print(f"文件夹 {folder} 不存在！")
+#         return
+#
+#     for filename in os.listdir(folder):
+#         if filename.endswith('.txt'):
+#             filepath = os.path.join(folder, filename)
+#             with open(filepath, 'r', encoding='utf-8') as f:
+#                 for line in f:
+#                     line = line.strip()
+#                     if line:  # 跳过空行
+#                         docs.append(line)
+#
+#     print(f"共加载 {len(docs)} 条文档，开始入库...")
+#     ingest(docs, category="project_doc")
 
 
 # def search(query: str, top_k: int = 3):
@@ -345,7 +347,7 @@ def search(query: str, k: int = 3, category: str | None = None) -> list[dict]:
 def retrieve_terms_for_translation(text: str, k: int = 5):
     """专门给翻译用的术语检索，复用底层的hybrid_search"""
     # try:
-    #     results = hybrid_search(text, k=k)
+    #     results = hybrid_search(test, k=k)
     #     if not results:
     #         return ""
     #     context = "\n".join([f"- {r['source']} 应译为 {r['target']}" for r in results])
@@ -363,8 +365,7 @@ def retrieve_terms_for_translation(text: str, k: int = 5):
         merged, seen = [], set()
         for sent in sentences:
             results = hybrid_search(sent, k=k)
-            for r in hybrid_search(sent, k=k):
-                src_term = r["source"]
+            for r in results:
                 if r['source'] not in seen:
                     seen.add(r['source'])
                     merged.append(r)

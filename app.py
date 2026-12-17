@@ -1,14 +1,14 @@
 import os
+import hashlib
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from api_client import translate_text
 from ocr import get_text
 from config import PG_DSN
 from database import get_all_dead_tasks, mark_requeued
 
 from flask import Flask, request, jsonify, send_from_directory
 
-
+import time
 import json
 import uuid
 import pika
@@ -20,8 +20,11 @@ import redis
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
+processing_images = {}
+processing_texts = {}
+
 app = Flask(__name__)
-# 允许跨域，这样你的前端网页（无论跑在哪里）都能调用这个接口.来自包 `flask-cors`，**给你的 Flask 后端全局开启跨域
+# 允许跨域，这样你的前端网页（无论跑在哪里）都能调用这个接口.来自包 `flask-cors`，给你的 Flask 后端全局开启跨域
 CORS(app)
 
 #Flask 的惯例是：先创建 app 对象，再初始化所有依赖（数据库连接、Redis、配置等），最后注册路由。
@@ -69,7 +72,7 @@ ROUTING_KEY = "translate"
 # @app.route('/chat', methods=['POST'])
 # def chat():
 #     data = request.get_json()
-#     user_text = data.get('text', '')
+#     user_text = data.get('test', '')
 #
 #     if not user_text:
 #         return jsonify({"error": "内容不能为空"}), 400
@@ -80,9 +83,9 @@ ROUTING_KEY = "translate"
 
 # @app.route("/chat", methods=["POST"])
 # def chat():
-#     user_text = request.json.get("text")
+#     user_text = request.json.get("test")
 #     if not user_text:
-#         return jsonify({"error": "text required"}), 400
+#         return jsonify({"error": "test required"}), 400
 #
 #     task_id = str(uuid.uuid4())
 #
@@ -139,6 +142,9 @@ def chat():
     source_text = data.get("text", "")
     target_lang = data.get("target_lang", "zh")
 
+    if not source_text:
+        return jsonify({"error": "text required"}), 400
+
     # 缓存key：原文+目标语言
     cache_key = f"translate:{source_text}:{target_lang}"
     # cached = r.get(cache_key)
@@ -150,15 +156,26 @@ def chat():
         # 命中缓存，直接返回，不走MQ和DeepSeek
         return jsonify({"status": "done", "result": cached, "from_cache": True})
 
-    user_text = request.json.get("text")
-    if not user_text:
-        return jsonify({"error": "text required"}), 400
+    current_time = time.time()
+    # 用 文本+目标语言 作为内存锁的 Key
+    lock_key = f"{source_text}:{target_lang}"
+
+    if lock_key in processing_texts:
+        last_task_id, last_time = processing_texts[lock_key]
+        if current_time - last_time < 30:  # 30秒内算并发
+            print(f"拦截重复文本并发，复用任务: {last_task_id}", flush=True)
+            return jsonify({"task_id": last_task_id, "status": "pending"})
+
+    # user_text = request.json.get("test")
+    # if not user_text:
+    #     return jsonify({"error": "test required"}), 400
 
     task_id = str(uuid.uuid4())
+    processing_texts[lock_key] = (task_id, current_time)
     # 第一步：落库pending
-    create_pending_task(task_id, user_text,  target_lang=target_lang, task_type="text")
+    create_pending_task(task_id, source_text,  target_lang=target_lang, task_type="test")
     try:
-        _publish(task_id, user_text, target_lang)
+        _publish(task_id, source_text, target_lang)
     except AMQPError as e:
         # MQ投递失败，任务标记失败，防止消息凭空消失
         save_task_result(task_id, error=f"mq publish error: {str(e)}")
@@ -166,19 +183,7 @@ def chat():
 
     return jsonify({"task_id": task_id, "status": "pending"}), 202
 
-
-
-    # 1. 呼叫 AI（用的是你之前写的 api_client）
-    # ai_text = translate_text(user_text)
-    #
-    # # 2. 存进数据库
-    # save_message(user_text, ai_text)
-
-    # 3. 返回给前端
-    # return jsonify({"reply": "消息已进入后台队列，AI正在努力处理中，请稍后刷新查看。"})
-
-
-# 新增：图片上传接口
+# 图片上传接口
 # @app.route('/upload', methods=['POST'])
 # def upload_image():
 #     # 检查前端有没有传文件
@@ -235,7 +240,7 @@ def requeue_task(task_id):
                 task_id=msg["task_id"],
                 source_text=msg["source_text"],
                 target_lang=msg.get("target_lang", "zh"),
-                task_type=msg.get("task_type", "text")
+                task_type=msg.get("task_type", "test")
             )
 
             # 4. 更新死信表状态为已重投
@@ -250,12 +255,56 @@ def upload_image():
     if 'file' not in request.files:
         return jsonify({"error": "没有找到上传的图片"}), 400
 
+    # file = request.files['file']
+    # task_id = str(uuid.uuid4())
+    # temp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"temp_{task_id}.jpg")
+    # file.save(temp_path)
+    #
+    # target_lang = request.form.get("target_lang", "zh")
+
+    #加入哈希值实现图片redis
     file = request.files['file']
-    task_id = str(uuid.uuid4())
-    temp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"temp_{task_id}.jpg")
-    file.save(temp_path)
+    # 读取文件内容计算 MD5（注意：读完后需要 seek(0) 重置文件指针，否则后面保存会得到空文件）
+    file_content = file.read()
+    file_md5 = hashlib.md5(file_content).hexdigest()
+    file.seek(0)  # 重置指针，准备保存文件
 
     target_lang = request.form.get("target_lang", "zh")
+
+    # 缓存 Key：基于图片 MD5 和目标语言
+    cache_key = f"translate:img:{file_md5}:{target_lang}"
+
+    try:
+        cached = r.get(cache_key)
+        if cached:
+            # 命中缓存，直接返回
+            return jsonify({"status": "done", "result": cached, "from_cache": True})
+    except redis.RedisError:
+        pass  # Redis 挂了就继续走正常流程
+
+    # 没命中，继续走正常流程
+    # task_id = str(uuid.uuid4())
+    # temp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"temp_{task_id}.jpg")
+    # file.save(temp_path)
+
+    # 3. 关键防御：查内存锁（正在处理的）
+    current_time = time.time()
+    # 如果这个 MD5 正在处理中，且距离上次请求没超过 30 秒
+    if file_md5 in processing_images:
+        last_task_id, last_time = processing_images[file_md5]
+        if current_time - last_time < 30:
+            # 直接返回原来那个任务的 task_id，让前端轮询去等它！
+            print(f"拦截重复提交，复用正在处理的任务: {last_task_id}", flush=True)
+            return jsonify({"task_id": last_task_id, "status": "pending", "msg": "任务正在处理中，已合并请求"})
+
+    # 4. 没命中，创建新任务
+    task_id = str(uuid.uuid4())
+
+    # 把当前 MD5 塞进内存锁字典，记录超时时间
+    processing_images[file_md5] = (task_id, current_time)
+
+    temp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"temp_{task_id}.jpg")
+    file.save(temp_path)
 
     # 落库：source_text 先存图片路径，task_type='ocr'
     create_pending_task(task_id, temp_path, target_lang=target_lang, task_type="ocr")

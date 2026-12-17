@@ -1,6 +1,7 @@
 import json
 import pika
 import os
+import re
 import config
 import database as db
 
@@ -21,13 +22,28 @@ def callback(ch, method, properties, body):
     try:
         msg = json.loads(body)
     except Exception as e:
-        # 连 JSON 都解析不了，记原始 bytes，别卡住队列
-        db.insert_dead_task(
-            task_id="unknown_" + str(method.delivery_tag),
-            original_msg={"raw": body.decode("utf-8", errors="ignore")},
-            fail_reason=f"JSON解析失败: {e}",
-            fail_stage="dlq_parse",
-        )
+        # # 连 JSON 都解析不了，记原始 bytes，别卡住队列
+        # db.insert_dead_task(
+        #     task_id="unknown_" + str(method.delivery_tag),
+        #     original_msg={"raw": body.decode("utf-8", errors="ignore")},
+        #     fail_reason=f"JSON解析失败: {e}",
+        #     fail_stage="dlq_parse",
+        # )
+        # 解析失败时，清理掉 \u0000 这种 PG 无法接受的脏字符
+        raw_str = body.decode("utf-8", errors="replace")
+        clean_str = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', raw_str)
+
+        try:
+            db.insert_dead_task(
+                task_id="unknown_" + str(method.delivery_tag),
+                original_msg={"raw": clean_str},
+                fail_reason=f"JSON解析失败: {e}",
+                fail_stage="dlq_parse",
+            )
+        except Exception as db_err:
+            print(f"[DLQ] 脏数据落库失败，放弃记录: {db_err}")
+
+        # 无论落库成不成功，都必须 ack，把坏消息扔掉！
         ch.basic_ack(delivery_tag=method.delivery_tag)
         return
 
@@ -37,8 +53,11 @@ def callback(ch, method, properties, body):
     fail_stage = msg.get("stage", "unknown")
     retry_count = msg.get("retry_count", 0)
 
-    db.insert_dead_task(task_id, msg, fail_reason, fail_stage, retry_count)
-    print(f"[DLQ] 已落库 dead_tasks: task_id={task_id}, reason={fail_reason}")
+    try:
+        db.insert_dead_task(task_id, msg, fail_reason, fail_stage, retry_count)
+        print(f"[DLQ] 已落库 dead_tasks: task_id={task_id}, reason={fail_reason}")
+    except Exception as e:
+        print(f"[DLQ] 死信落库失败，丢弃该消息: {e}")
 
     # 死信无条件 ack，不再 nack/requeue，避免死循环
     ch.basic_ack(delivery_tag=method.delivery_tag)

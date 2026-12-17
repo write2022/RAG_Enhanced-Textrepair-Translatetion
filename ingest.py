@@ -145,10 +145,19 @@ def ingest(pairs: list[tuple[str, str, str]], batch_size: int = BATCH) -> int:
 
 #TEXT
 if __name__ == "__main__":
-    # v = get_embeddings(["RabbitMQ 是消息队列", "PostgreSQL 用来持久化保存任务记录"])
-    # print("形状:", v.shape)
-    # print("模长:", np.linalg.norm(v, axis=1))
-    # print("余弦相似度:", float(v[0] @ v[1]))
+#     # v = get_embeddings(["RabbitMQ 是消息队列", "PostgreSQL 用来持久化保存任务记录"])
+#     # print("形状:", v.shape)
+#     # print("模长:", np.linalg.norm(v, axis=1))
+#     # print("余弦相似度:", float(v[0] @ v[1]))
+#     pairs = read_pairs("kb_data")
+#     print(f"读取到 {len(pairs)} 条，开始入库...")
+#     n = ingest(pairs)
+#     print(f"提交 {n} 条")
+
+    from database import run_migrations
+
+    run_migrations()  # 确保所有表（包括 kb_terms）就绪
+
     pairs = read_pairs("kb_data")
     print(f"读取到 {len(pairs)} 条，开始入库...")
     n = ingest(pairs)

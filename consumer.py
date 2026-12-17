@@ -2,6 +2,8 @@ import pika
 import json
 from rag import ask
 import psycopg2
+import redis
+import hashlib
 
 from ocr import get_text
 from config import LANG_MAP
@@ -10,6 +12,13 @@ from rag import retrieve_terms_for_translation
 
 from database import save_task_result
 import requests
+
+r = redis.Redis(
+    host='localhost',
+    port=6379,
+    db=0,
+    decode_responses=True
+)
 
 RABBITMQ_HOST = '127.0.0.1'
 RABBITMQ_PORT = 5672
@@ -51,12 +60,10 @@ def  translate(text, target_lang="English"):
 
     # if resp.status_code != 200:
     #     print("HTTP", resp.status_code)
-    #     print(resp.text)
+    #     print(resp.test)
     #     resp.raise_for_status()
-    #
-    #
-    # resp.raise_for_status()
-    # return resp.json()["choices"][0]["message"]["content"].strip()
+
+
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"].strip()
 
@@ -69,7 +76,7 @@ def translate_with_rag(text, target_lang: str, n_candidates=3):
     # 1. 混合检索命中的术语
     term_context = retrieve_terms_for_translation(text)
 
-    system_prompt = f"你是专业翻译引擎。把用户给的文本翻译成{target_lang}，只输出译文，不要任何解释。\n"
+    system_prompt = f"你是专业翻译引擎。把用户给的文本翻译成{lang_name}，只输出译文，不要任何解释。\n"
     if term_context:
         system_prompt += f"【强制术语约束】：\n{term_context}\n请严格遵循上述术语译法。"
 
@@ -156,7 +163,7 @@ def check_terminology_consistency(source, result, term_context):
     if not term_context:
         return result
 
-    prompt = f"""下面是一段原文、它的译文、以及必须遵守的术语对照表。
+    prompt = f"""你是严格的翻译质检员。请审查【译文】是否符合【术语表】
 【术语表】
 {term_context}
 【原文】
@@ -164,10 +171,10 @@ def check_terminology_consistency(source, result, term_context):
 【译文】
 {result}
 
-请只做两件事：
-1) 找出译文中违反术语表的词并改正；
-2) 指出原文有但译文漏掉的内容。
-若都无问题，原样输出译文，不加解释。"""
+请直接输出最终修复后的【译文】本身！
+不要输出任何“违反了什么词”、“漏掉了什么内容”的说明文字！不要加任何前言后语！
+如果你觉得译文已经很好，请直接原样输出【译文】的内容。
+"""
 
     try:
         resp = requests.post(
@@ -213,57 +220,58 @@ def repair_ocr_text(text):
         print(f"OCR 文本修复失败，使用原文本: {e}", flush=True)
         return text
 
-def rag_callback(ch, method, properties, body):
-    data = json.loads(body)
-    task_id = data["task_id"]
-    query = data["source_text"]
-
-    print(f"\n[RAG] 收到任务 task_id={task_id}")
-    print(f"  问题：{query}")
-
-    try:
-        # 调用 RAG 核心函数
-        result = ask(query)
-
-        print(f"  回答：{result[:100]}...")  # 只打印前100字符
-
-        # # 成功后：写结果 + 改状态
-        # conn = psycopg2.connect(PG_DSN);
-        # cur = conn.cursor()
-        # cur.execute(
-        #     "UPDATE tasks SET status='completed', result=%s WHERE id=%s",
-        #     (result, task_id)
-        # )
-        # conn.commit();cur.close();conn.close()
-
-        # 统一落库：save_task_result 内部把状态改 done
-        save_task_result(task_id, result=result)
-        ch.basic_ack(delivery_tag=method.delivery_tag)
-        print(f"[RAG] task_id={task_id} 处理完成")
-
-        # # 手动 ack，确认消费成功
-        # ch.basic_ack(delivery_tag=method.delivery_tag)
-        # print(f"[RAG] task_id={task_id} 处理完成")
-
-    except Exception as e:
-        print(f"[RAG] task_id={task_id} 处理失败：{e}")
-
-        # # 第1件（业务层）：告诉客户端任务失败了 + 原因
-        # conn = psycopg2.connect(PG_DSN);cur = conn.cursor()
-        # cur.execute("UPDATE tasks SET status='failed', result=%s WHERE id=%s", (str(e), task_id))
-        # conn.commit();cur.close();conn.close()
-        #
-        # # 第2件（MQ层）：消息进死信，不重复重投
-        #
-        # # 不重新入队，消息会进入死信队列
-        # ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-
-        # 失败也走同一函数，内部把状态改 failed
-        save_task_result(task_id, error=str(e))
-        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+# def rag_callback(ch, method, properties, body):
+#     data = json.loads(body)
+#     task_id = data["task_id"]
+#     query = data["source_text"]
+#
+#     print(f"\n[RAG] 收到任务 task_id={task_id}")
+#     print(f"  问题：{query}")
+#
+#     try:
+#         # 调用 RAG 核心函数
+#         result = ask(query)
+#
+#         print(f"  回答：{result[:100]}...")  # 只打印前100字符
+#
+#         # # 成功后：写结果 + 改状态
+#         # conn = psycopg2.connect(PG_DSN);
+#         # cur = conn.cursor()
+#         # cur.execute(
+#         #     "UPDATE tasks SET status='completed', result=%s WHERE id=%s",
+#         #     (result, task_id)
+#         # )
+#         # conn.commit();cur.close();conn.close()
+#
+#         # 统一落库：save_task_result 内部把状态改 done
+#         save_task_result(task_id, result=result)
+#         ch.basic_ack(delivery_tag=method.delivery_tag)
+#         print(f"[RAG] task_id={task_id} 处理完成")
+#
+#         # # 手动 ack，确认消费成功
+#         # ch.basic_ack(delivery_tag=method.delivery_tag)
+#         # print(f"[RAG] task_id={task_id} 处理完成")
+#
+#     except Exception as e:
+#         print(f"[RAG] task_id={task_id} 处理失败：{e}")
+#
+#         # # 第1件（业务层）：告诉客户端任务失败了 + 原因
+#         # conn = psycopg2.connect(PG_DSN);cur = conn.cursor()
+#         # cur.execute("UPDATE tasks SET status='failed', result=%s WHERE id=%s", (str(e), task_id))
+#         # conn.commit();cur.close();conn.close()
+#         #
+#         # # 第2件（MQ层）：消息进死信，不重复重投
+#         #
+#         # # 不重新入队，消息会进入死信队列
+#         # ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+#
+#         # 失败也走同一函数，内部把状态改 failed
+#         save_task_result(task_id, error=str(e))
+#         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def callback(channel, method, properties, body):
     #flush=True的含义：强制立刻清空缓冲区，把缓冲区里的内容马上打印到终端，不等攒数据、不等换行
+    task_id = None
     try:
         data = json.loads(body)
         print("\n===== 收到任务 =====", flush=True)
@@ -335,9 +343,25 @@ def callback(channel, method, properties, body):
         print("处理成功，已 ack", flush=True)
         channel.basic_ack(delivery_tag=method.delivery_tag)
 
+        cache_key = None
+        if task_type == "ocr":
+            # 对图片文件计算 MD5
+            with open(source_text, "rb") as f:
+                file_md5 = hashlib.md5(f.read()).hexdigest()
+            cache_key = f"translate:img:{file_md5}:{target_lang}"
+        else:
+            cache_key = f"translate:{source_text}:{target_lang}"
+
+        try:
+            r.set(cache_key, best_result, ex=3600)
+            print(f">>> 结果已写入 Redis 缓存: {cache_key}", flush=True)
+        except Exception as e:
+            print(f">>> 写入 Redis 失败: {e}", flush=True)
+
     except Exception as e:
         print("!! 处理失败，消息进 DLQ：", repr(e), flush=True)
-        save_task_result(task_id, error=str(e))
+        if task_id:
+            save_task_result(task_id, error=str(e))
         channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def main():
@@ -385,18 +409,18 @@ def main():
     channel.queue_bind(
         queue="translate.task.dlq",
         exchange="translate.task.dlx",
-        routing_key="translate",
+        routing_key="translate.dead",
     )
 
-    # RAG 队列
-    channel.queue_declare(
-        queue='rag_queue',
-        durable=True,
-        arguments={
-            'x-dead-letter-exchange': 'translate.task.dlx',
-            'x-dead-letter-routing-key': 'translate.dead'
-        }
-    )
+    # # RAG 队列
+    # channel.queue_declare(
+    #     queue='rag_queue',
+    #     durable=True,
+    #     arguments={
+    #         'x-dead-letter-exchange': 'translate.task.dlx',
+    #         'x-dead-letter-routing-key': 'translate.dead'
+    #     }
+    # )
 
     # 4. 主队列，带 DLX
     channel.queue_declare(
@@ -421,10 +445,10 @@ def main():
         on_message_callback=callback,
         auto_ack=False,
     )
-    channel.basic_consume(queue='rag_queue', on_message_callback=rag_callback, auto_ack=False)
+    # channel.basic_consume(queue='rag_queue', on_message_callback=rag_callback, auto_ack=False)
 
     # 加上 qos，控制预取
-    channel.basic_qos(prefetch_count=1)
+    channel.basic_qos(prefetch_count=5)
 
     print("Worker 启动，等待任务...", flush=True)
     channel.start_consuming()

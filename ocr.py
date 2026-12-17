@@ -22,13 +22,7 @@ def get_text(image_path):
 # img_path = "ch_en_num.jpg"
 
 # 2. 执行识别
-# result = engine(img_path)
     result = engine(image_path)
-
-# # 3. 打印原始结果
-# print(result)
-#
-# print(result.txts)
 
 
     if result and result.txts:
