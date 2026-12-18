@@ -1,0 +1,24 @@
+消息队列	Message Queue
+消息中间件	Message-oriented Middleware
+死信队列	Dead-letter Queue
+死信交换机	Dead-letter Exchange
+消息确认	Message Acknowledgment
+消息持久化	Message Persistence
+消费者	Consumer
+生产者	Producer
+路由键	Routing Key
+交换机	Exchange
+缓存命中	Cache Hit
+缓存未命中	Cache Miss
+向量检索	Vector Search
+语义检索	Semantic Search
+检索增强生成	Retrieval-Augmented Generation
+术语一致性	Terminology Consistency
+候选译文	Candidate Translation
+翻译质量评估	Translation Quality Evaluation
+微服务架构	Microservices Architecture
+API 网关	API Gateway
+任务调度	Task Scheduling
+任务状态	Task Status
+文本识别	Text Recognition
+文本提取	Text Extraction
