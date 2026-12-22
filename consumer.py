@@ -13,6 +13,8 @@ from rag import retrieve_terms_for_translation
 from database import save_task_result
 import requests
 
+from translation_graph import process_text
+
 r = redis.Redis(
     host='localhost',
     port=6379,
@@ -176,7 +178,7 @@ def check_terminology_consistency(source, result, term_context):
         print(f">>> [自检] 术语校验失败，使用原译文: {e}", flush=True)
         return result
 
-
+#已经被langchain替代
 def repair_ocr_text(text):
     """用大模型修复 OCR 的乱码和断行"""
     prompt = (
@@ -266,13 +268,33 @@ def callback(channel, method, properties, body):
             if not ocr_lines:
                 raise RuntimeError("图片中未识别出文字")
 
-            raw_text = "\n".join(ocr_lines)
-            print(f"OCR 原始长度: {len(raw_text)}，正在调用大模型修复...", flush=True)
-            text_to_translate = repair_ocr_text(raw_text)
-            print(f"修复完成，修复后长度: {len(text_to_translate)}", flush=True)
+            # raw_text = "\n".join(ocr_lines)
+            # print(f"OCR 原始长度: {len(raw_text)}，正在调用大模型修复...", flush=True)
+            # text_to_translate = repair_ocr_text(raw_text)
+            # print(f"修复完成，修复后长度: {len(text_to_translate)}", flush=True)
+
+            text_to_translate = "\n".join(ocr_lines)
 
         else:
             text_to_translate = source_text
+
+        # 翻译前文本质量分析与修补
+        print("正在执行翻译前文本质量分析...", flush=True)
+
+        repair_result = process_text(text_to_translate)
+        text_to_translate = repair_result["text"]
+
+        if repair_result["repair_applied"]:
+            print(
+                f">>> 文本已修补：{repair_result['issue_types']}，"
+                f"置信度：{repair_result['confidence']}",
+                flush=True
+            )
+        else:
+            print(
+                f">>> 无需修补或修补未通过校验：{repair_result['reason']}",
+                flush=True
+            )
 
         # 判空校验
         if not text_to_translate or not text_to_translate.strip():
