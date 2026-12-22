@@ -1,24 +1,135 @@
-# AI-Text-Processor (全栈 AI 翻译系统)
+# AI-Text-Processor｜全栈 AI 翻译系统
 
-## 📖 项目简介
-本项目是一个从零手写并持续演进的全栈 AI 应用。从最初的单机 Flask 脚本，重构为**基于 Docker 容器化部署的分布式微服务架构**。前端提供可视化聊天界面，后端通过 **RabbitMQ** 进行异步任务分发，利用 **PostgreSQL** 追踪任务全生命周期状态，并使用 **Redis** 优化高频请求，彻底实现了 Web 接口与耗时 AI 任务的解耦。
+## 效果展示
 
-## 🛠️ 技术栈
-- **后端与框架**：Python 3, Flask
-- **消息队列**：RabbitMQ (Pika, 死信队列, 持久化消息)
-- **数据库**：PostgreSQL (Psycopg 3, 状态追踪), Redis (结果缓存)
-- **网络通信**：Requests (原生 HTTP 请求封装，未依赖第三方 SDK)
-- **前端交互**：HTML5, CSS3, JavaScript (Fetch API, FormData, 轮询机制)
-- **AI 能力**：DeepSeek API (大模型对话), RapidOCR (多模态图片文字识别)
-- **部署与运维**：Docker Compose (容器编排)
-- **开发工具**：PyCharm, Git, AI 辅助编程工具 (Harness)
+> 此处预留项目运行效果，后续可补充翻译工作台截图、文本翻译结果和图片 OCR 翻译结果。
 
-## ⚙️ 核心功能与架构演进
+<!-- 建议将效果截图放在此处，并使用相对路径引用，例如：![翻译工作台](docs/images/workbench.png) -->
 
-1. **分布式异步架构（核心重构）**：基于 Docker Compose 部署 RabbitMQ 与 PostgreSQL。Flask 接口收到请求后立即返回 `202 (Accepted)`，将翻译任务作为持久化消息（`delivery_mode=2`）投递至 RabbitMQ，由独立的后台 Consumer 异步消费，彻底解决耗时 API 阻塞主线程的问题。
-2. **任务状态追踪与可靠性保障**：使用 PostgreSQL 设计 `translate_task` 数据表，追踪任务从 `pending` 到 `done/failed` 的全生命周期。引入 RabbitMQ 死信队列（DLQ）处理异常任务，结合手动 ACK 机制与 `prefetch_count`，确保消息不丢失、服务高可用。
-3. **Redis 缓存优化**：在 Consumer 端引入 Redis，基于文本 MD5 作为 Key 缓存翻译结果（设置过期时间）。命中缓存直接落库返回，有效减少重复的 LLM 调用与 Token 消耗。
-4. **原生 HTTP 协议封装**：未依赖任何官方 SDK，完全基于 `requests` 库手写 HTTP 请求。独立处理 Bearer 鉴权、JSON 序列化与异常重试，排查并解决了底层中文编码（latin-1）报错问题。
-5. **多模态处理 (OCR)**：集成 RapidOCR 引擎，打通从“图片上传 -> 后端提取文字 -> 大模型翻译 -> 前端轮询返回”的完整流水线。
-6. **前后端物理分离**：前端采用原生 Fetch API 与轮询机制（Polling）；后端基于 Flask 提供 RESTful API，并通过 `send_from_directory` 托管前端静态资源，消除跨域问题。
-7. **工程安全化**：敏感配置（API Key 与数据库密码）完全脱敏，通过环境变量或占位符管理，符合基本开发安全规范。
+## 项目简介
+
+AI-Text-Processor 是一个结合 Java 与 Python 的异步 AI 翻译系统。项目以 Spring Boot Gateway 作为任务接入层，由 RabbitMQ 负责异步消息分发，Python Worker 执行 OCR、文本预处理、术语检索和大模型翻译，并通过 PostgreSQL 与 Redis 管理任务状态和缓存结果。
+
+项目重点不只是调用大模型完成翻译，而是围绕翻译任务构建完整的后端处理链路：任务接入、异步调度、文本质量预处理、术语约束、多候选结果选择以及任务状态管理。
+
+## 核心特性
+
+- **Java Gateway 与 Python Worker 解耦**：Java 负责接收请求、生成任务 ID、持久化任务并发布消息；Python 负责消费任务和执行 AI 处理流程。
+- **异步任务处理**：通过 RabbitMQ 将 Web 请求与耗时翻译任务解耦，支持任务状态查询。
+- **文本与图片翻译**：支持文本提交，以及图片上传后的 OCR 识别和翻译处理。
+- **LangChain + LangGraph 预处理工作流**：在正式翻译前分析文本质量，对可能存在的 OCR 错误、异常断行或文本缺损进行判断，并根据校验结果决定是否采用修补文本。
+- **面向翻译的 RAG**：使用 PostgreSQL + pgvector 存储术语知识，通过向量检索为翻译提供术语参考和一致性约束，而不是将 RAG 用作通用文档问答。
+- **多候选翻译与结果选择**：生成多个翻译候选，再由模型对候选结果进行评价和选择。
+- **缓存与失败任务处理**：使用 Redis 缓存翻译结果，并结合 RabbitMQ 死信队列处理失败消息。
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    U[前端工作台] --> G[Spring Boot Gateway]
+    G --> DB[(PostgreSQL)]
+    G --> MQ[RabbitMQ]
+    MQ --> W[Python Consumer]
+    W --> C{Redis 缓存}
+    C -->|命中| DB
+    C -->|未命中| O[OCR / 文本预处理]
+    O --> LG[LangChain + LangGraph]
+    LG --> RAG[术语检索 RAG]
+    RAG --> LLM[DeepSeek 多候选翻译与评价]
+    LLM --> V[术语一致性检查]
+    V --> R[(Redis)]
+    V --> DB
+    W -->|失败消息| DLQ[Dead Letter Queue]
+```
+
+### 模块职责
+
+| 模块 | 主要职责 |
+| --- | --- |
+| Spring Boot Gateway | 接收文本或图片任务，生成任务 ID，保存任务记录并向 RabbitMQ 发布消息 |
+| RabbitMQ | 在 Gateway 与 Python Worker 之间传递任务消息，并提供死信队列机制 |
+| Python Consumer | 消费任务，协调缓存、OCR、文本预处理、RAG 和翻译流程 |
+| LangChain | 组织模型调用、Prompt 和 Pydantic 结构化输出 |
+| LangGraph | 管理预处理状态、节点执行和条件分支 |
+| RAG | 从 PostgreSQL + pgvector 检索相关术语，为翻译提供参考约束 |
+| Redis | 缓存翻译结果，减少重复请求带来的模型调用 |
+| PostgreSQL | 保存任务数据和术语知识库 |
+
+## 任务处理流程
+
+### 文本翻译
+
+1. 前端将文本和目标语言提交给 Spring Boot Gateway。
+2. Gateway 生成独立任务 ID，将任务写入 PostgreSQL，并发布到 RabbitMQ。
+3. Python Consumer 收到任务后检查 Redis 缓存。
+4. 缓存未命中时，调用 LangChain + LangGraph 工作流分析输入文本，判断是否需要修补。
+5. 根据预处理结果检索相关术语，再调用 DeepSeek 生成多个翻译候选。
+6. 对候选结果进行评价和选择，并执行术语一致性检查。
+7. 将处理结果写入 Redis 和 PostgreSQL，供前端查询。
+
+### 图片 OCR 翻译
+
+1. 前端上传图片和目标语言至 Gateway。
+2. Gateway 保存图片并发布包含任务信息的消息。
+3. Python Worker 调用 RapidOCR 识别图片文本。
+4. 识别文本进入与文本翻译相同的预处理、术语检索和翻译流程。
+5. 处理结果写入任务记录和缓存，前端通过任务查询接口获取结果。
+
+## 关键技术说明
+
+### LangChain + LangGraph：翻译前文本质量处理
+
+该工作流位于正式翻译之前，主要处理输入文本质量问题，而不是替代原有 Consumer 或翻译链路。
+
+- LangChain 用于组织模型调用、Prompt，并通过 Pydantic 约束结构化输出。
+- LangGraph 将文本质量分析、修补判断和结果校验组织为可控的节点与条件分支。
+- 对于 OCR 错字、异常断行等可能影响翻译的问题，工作流判断是否需要修补。
+- 对无法可靠恢复的缺失内容，不应凭空补写；校验未通过时保留原始文本。
+
+### RAG：翻译术语约束
+
+项目中的 RAG 面向翻译场景，而非通用文档问答。术语数据存储在 PostgreSQL + pgvector 中，通过 BGE-M3 Embedding 和混合检索获取与输入相关的术语信息，为模型翻译提供参考，帮助保持专业术语的一致性。
+
+### 多候选翻译与评价
+
+翻译流程会生成多个候选结果，再通过模型评价选择候选文本，并进行术语一致性检查。这种方式用于尝试改善单次生成结果的不稳定性；模型评分属于自动评价机制，并不代表翻译质量得到绝对保证。
+
+## API 入口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/task/submit` | 提交文本翻译任务，接收文本和目标语言 |
+| POST | `/api/task/upload` | 上传图片并提交 OCR 翻译任务 |
+| GET | `/api/task/{taskId}` | 根据任务 ID 查询任务状态和结果 |
+
+以上接口由 Spring Boot Gateway 提供。
+
+## 项目结构
+
+```text
+.
+├── java-gateway/             # Spring Boot 任务接入层
+├── consumer.py               # Python RabbitMQ 消费与任务处理入口
+├── translation_graph.py     # LangChain + LangGraph 文本预处理工作流
+├── rag.py                    # 术语检索与 RAG 翻译支持
+├── database.py               # Python 侧数据库相关操作
+├── ocr.py                    # OCR 识别模块
+├── ingest.py                 # 术语知识库数据导入
+├── config.py                 # Python 配置
+├── compose.yaml               # 容器编排配置
+└── test/                      # 工作流相关测试
+```
+
+## 运行与配置说明
+
+项目运行依赖 Java、Python、RabbitMQ、PostgreSQL（需启用 pgvector）和 Redis；图片翻译还需要 RapidOCR 相关依赖，模型处理需要配置对应的模型与 Embedding 服务访问参数。
+
+请根据本地环境配置数据库连接、消息队列、Redis、模型 API 和 Embedding 服务参数。不要将 API Key、数据库密码等敏感信息提交到代码仓库。具体启动方式以仓库中的配置文件和各模块实际依赖为准。
+
+## 设计边界
+
+- Gateway 负责任务接入和消息发布，不承载 OCR、RAG 或大模型翻译逻辑。
+- Python Worker 负责实际 AI 处理；LangChain + LangGraph 只承担翻译前的文本质量分析与修补决策。
+- RAG 的核心用途是翻译术语检索与一致性约束，不是通用知识库问答。
+- 文本修补以可判断、可校验为前提；对于无法可靠还原的信息，不进行猜测性补全。
+- 多候选评分是模型辅助选择机制，仍需结合实际翻译样例评估效果。
