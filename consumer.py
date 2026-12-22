@@ -32,8 +32,6 @@ TASK_QUEUE = 'translate.task'
 from config import (
     DEEPSEEK_CHAT_URL,
     DEEPSEEK_API_KEY,
-    CHAT_MODEL,
-    PG_DSN
 )
 
 
@@ -57,11 +55,6 @@ def  translate(text, target_lang="English"):
         },
         timeout=30,
     )
-
-    # if resp.status_code != 200:
-    #     print("HTTP", resp.status_code)
-    #     print(resp.test)
-    #     resp.raise_for_status()
 
 
     resp.raise_for_status()
@@ -147,15 +140,6 @@ def select_best_candidate(candidates, source_text):
 
     return candidates[best_idx], score
 
-#     try:
-#         best_idx = int(best_idx_str) - 1
-#         if 0 <= best_idx < len(candidates):
-#             return candidates[best_idx]
-#     except ValueError:
-#         pass
-#
-#     return candidates[0]  # 兜底返回第一个
-# #- `result`：最终选定好的那一条,`candidates`：本次生成出来的全部备选集合
 
 def check_terminology_consistency(source, result, term_context):
     """只做术语校验，若命中术语表则校验，否则直接返回原结果"""
@@ -220,54 +204,6 @@ def repair_ocr_text(text):
         print(f"OCR 文本修复失败，使用原文本: {e}", flush=True)
         return text
 
-# def rag_callback(ch, method, properties, body):
-#     data = json.loads(body)
-#     task_id = data["task_id"]
-#     query = data["source_text"]
-#
-#     print(f"\n[RAG] 收到任务 task_id={task_id}")
-#     print(f"  问题：{query}")
-#
-#     try:
-#         # 调用 RAG 核心函数
-#         result = ask(query)
-#
-#         print(f"  回答：{result[:100]}...")  # 只打印前100字符
-#
-#         # # 成功后：写结果 + 改状态
-#         # conn = psycopg2.connect(PG_DSN);
-#         # cur = conn.cursor()
-#         # cur.execute(
-#         #     "UPDATE tasks SET status='completed', result=%s WHERE id=%s",
-#         #     (result, task_id)
-#         # )
-#         # conn.commit();cur.close();conn.close()
-#
-#         # 统一落库：save_task_result 内部把状态改 done
-#         save_task_result(task_id, result=result)
-#         ch.basic_ack(delivery_tag=method.delivery_tag)
-#         print(f"[RAG] task_id={task_id} 处理完成")
-#
-#         # # 手动 ack，确认消费成功
-#         # ch.basic_ack(delivery_tag=method.delivery_tag)
-#         # print(f"[RAG] task_id={task_id} 处理完成")
-#
-#     except Exception as e:
-#         print(f"[RAG] task_id={task_id} 处理失败：{e}")
-#
-#         # # 第1件（业务层）：告诉客户端任务失败了 + 原因
-#         # conn = psycopg2.connect(PG_DSN);cur = conn.cursor()
-#         # cur.execute("UPDATE tasks SET status='failed', result=%s WHERE id=%s", (str(e), task_id))
-#         # conn.commit();cur.close();conn.close()
-#         #
-#         # # 第2件（MQ层）：消息进死信，不重复重投
-#         #
-#         # # 不重新入队，消息会进入死信队列
-#         # ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-#
-#         # 失败也走同一函数，内部把状态改 failed
-#         save_task_result(task_id, error=str(e))
-#         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def callback(channel, method, properties, body):
     #flush=True的含义：强制立刻清空缓冲区，把缓冲区里的内容马上打印到终端，不等攒数据、不等换行
@@ -288,31 +224,55 @@ def callback(channel, method, properties, body):
         # raise Exception("test dlq simulate error")
         # # ==================================
 
-        # 1. 根据任务类型获取待翻译文本
-        # if task_type == "ocr":
-        #     print(f"正在 OCR 识别图片: {source_text}", flush=True)
-        #     ocr_lines = get_text(source_text)
-        #     if not ocr_lines:
-        #         raise RuntimeError("图片中未识别出文字")
-        #     text_to_translate = "\n".join(ocr_lines)
-        #     print(f"OCR 识别完成，文本长度: {len(text_to_translate)}", flush=True)
-        # else:
-        #     text_to_translate = source_text
+        cache_key = None
+
+        # 1. 计算缓存 Key
+        if task_type == "ocr":
+            with open(source_text, "rb") as f:
+                file_md5 = hashlib.md5(f.read()).hexdigest()
+            cache_key = f"translate:img:{file_md5}:{target_lang}"
+
+        elif task_type == "text":
+            text_hash = hashlib.sha256(
+                source_text.encode("utf-8")
+            ).hexdigest()
+            cache_key = f"translate:text:{text_hash}:{target_lang}"
+        else:
+            raise ValueError(f"不支持的 task_type: {task_type}")
+
+        # 2. 查询 Redis
+        cached_result = None
+        try:
+            cached_result = r.get(cache_key)
+        except Exception as e:
+            print(f">>> Redis 读取失败，继续正常处理: {e}", flush=True)
+
+        # 3. 缓存命中，直接落库
+        if cached_result:
+            if isinstance(cached_result, bytes):
+                cached_result = cached_result.decode("utf-8")
+
+            save_task_result(task_id, result=cached_result)
+            print(">>> Redis 缓存命中，跳过翻译流程", flush=True)
+            channel.basic_ack(delivery_tag=method.delivery_tag)
+            return
+
+        # 4. 缓存未命中，执行原有 OCR / 文本处理
         text_to_translate = None
+
         if task_type == "ocr":
             print(f"正在 OCR 识别图片: {source_text}", flush=True)
             ocr_lines = get_text(source_text)
             if not ocr_lines:
                 raise RuntimeError("图片中未识别出文字")
+
             raw_text = "\n".join(ocr_lines)
-            # 新增：调用大模型修复乱码/断行
             print(f"OCR 原始长度: {len(raw_text)}，正在调用大模型修复...", flush=True)
             text_to_translate = repair_ocr_text(raw_text)
             print(f"修复完成，修复后长度: {len(text_to_translate)}", flush=True)
-        elif task_type == "text":
-            text_to_translate = source_text
+
         else:
-            raise ValueError(f"不支持的 task_type: {task_type}")
+            text_to_translate = source_text
 
         # 判空校验
         if not text_to_translate or not text_to_translate.strip():
@@ -331,6 +291,12 @@ def callback(channel, method, properties, body):
             print("正在执行术语一致性自检...", flush=True)
             best_result = check_terminology_consistency(text_to_translate, best_result, term_context)
 
+        try:
+            r.set(cache_key, best_result, ex=3600)
+            print(f">>> 结果已写入 Redis 缓存: {cache_key}", flush=True)
+        except Exception as e:
+            print(f">>> 写入 Redis 失败: {e}", flush=True)
+
         # 3. 落库（带 RAG 上下文和多候选）
         save_task_result(
             task_id,
@@ -343,21 +309,6 @@ def callback(channel, method, properties, body):
         print("处理成功，已 ack", flush=True)
         channel.basic_ack(delivery_tag=method.delivery_tag)
 
-        cache_key = None
-        if task_type == "ocr":
-            # 对图片文件计算 MD5
-            with open(source_text, "rb") as f:
-                file_md5 = hashlib.md5(f.read()).hexdigest()
-            cache_key = f"translate:img:{file_md5}:{target_lang}"
-        else:
-            cache_key = f"translate:{source_text}:{target_lang}"
-
-        try:
-            r.set(cache_key, best_result, ex=3600)
-            print(f">>> 结果已写入 Redis 缓存: {cache_key}", flush=True)
-        except Exception as e:
-            print(f">>> 写入 Redis 失败: {e}", flush=True)
-
     except Exception as e:
         print("!! 处理失败，消息进 DLQ：", repr(e), flush=True)
         if task_id:
@@ -365,22 +316,6 @@ def callback(channel, method, properties, body):
         channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def main():
-    # credentials = pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASS)
-    # params = pika.ConnectionParameters(
-    #     host=RABBITMQ_HOST,
-    #     port=RABBITMQ_PORT,
-    #     virtual_host=VHOST,
-    #     credentials=credentials,
-    #     heartbeat=600
-    # )
-    # conn = pika.BlockingConnection(params)
-    # channel = conn.channel()
-    #
-    # channel.basic_qos(prefetch_count=1)
-    #
-    # channel.queue_declare(queue=TASK_QUEUE, durable=True)
-    #
-    # channel.basic_consume(queue=TASK_QUEUE, on_message_callback=callback)
     if not DEEPSEEK_API_KEY:
         raise SystemExit("请先设置环境变量 DEEPSEEK_API_KEY")
 

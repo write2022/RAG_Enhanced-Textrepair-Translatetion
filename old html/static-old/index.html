@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="LinguaDesk 企业级 AI 多语言翻译平台" />
+  <title>LinguaDesk · 企业级 AI 翻译平台</title>
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/layout.css" />
+  <link rel="stylesheet" href="/static/css/components.css" />
+  <link rel="stylesheet" href="/static/css/pages.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar" aria-label="主导航">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">L</div>
+        <div class="brand-text">
+          <span class="brand-name">LinguaDesk</span>
+          <span class="brand-subtitle">企业级 AI 多语言翻译平台</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="功能导航">
+        <div class="nav-section">
+          <div class="nav-label">工作空间</div>
+          <a class="nav-item" href="#/workbench" data-route="workbench" aria-current="page">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M4 5h10M9 3v2M6 5c1 4 5 8 9 9M14 5c-1 4-5 8-9 9" />
+                <path d="M14 19l3-8 3 8M15 16h4" />
+              </svg>
+            </span>
+            <span>翻译工作台</span>
+          </a>
+          <a class="nav-item" href="#/files" data-route="files">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M7 3h7l4 4v14H7z" />
+                <path d="M14 3v5h5" />
+                <path d="M10 13h4M10 17h4" />
+              </svg>
+            </span>
+            <span>文件翻译</span>
+          </a>
+          <a class="nav-item" href="#/history" data-route="history">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M12 8v5l3 2" />
+              </svg>
+            </span>
+            <span>翻译历史</span>
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-label">翻译管理</div>
+          <a class="nav-item" href="#/tasks" data-route="tasks">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M8 6h12M8 12h12M8 18h12" />
+                <circle cx="4" cy="6" r="1" />
+                <circle cx="4" cy="12" r="1" />
+                <circle cx="4" cy="18" r="1" />
+              </svg>
+            </span>
+            <span>任务中心</span>
+          </a>
+          <a class="nav-item" href="#/rag" data-route="rag">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z" />
+                <path d="M5 5v14" />
+                <path d="M9 7h6M9 11h6" />
+              </svg>
+            </span>
+            <span>术语库 / RAG</span>
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-label">系统管理</div>
+          <a class="nav-item" href="#/dead-letters" data-route="dead-letters">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M12 3 2.5 20h19L12 3z" />
+                <path d="M12 9v5M12 17h.01" />
+              </svg>
+            </span>
+            <span>死信管理</span>
+          </a>
+          <a class="nav-item" href="#/status" data-route="status">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M3 12h4l2-6 4 12 2-6h6" />
+              </svg>
+            </span>
+            <span>系统状态</span>
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-label">设置</div>
+          <a class="nav-item" href="#/settings" data-route="settings">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4" />
+                <circle cx="16" cy="6" r="2" />
+                <circle cx="8" cy="12" r="2" />
+                <circle cx="14" cy="18" r="2" />
+              </svg>
+            </span>
+            <span>设置</span>
+          </a>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        企业翻译工作台 · 中文界面
+      </div>
+    </aside>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="menu-toggle" class="icon-btn topbar-menu" aria-label="打开导航"
+            aria-controls="sidebar" aria-expanded="false">
+            <span class="icon" aria-hidden="true" style="width:18px;height:18px">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            </span>
+          </button>
+          <div id="breadcrumb" class="breadcrumb">工作空间 / 翻译工作台</div>
+        </div>
+        <div class="topbar-right">
+          <a id="service-chip" class="service-chip" href="#/status" data-tone="neutral" title="查看系统状态"
+            aria-label="查看系统状态">
+            <span class="service-chip__dot" aria-hidden="true"></span>
+            <span id="service-chip-text" class="service-chip__text">服务状态</span>
+          </a>
+        </div>
+      </header>
+
+      <main id="page-container" class="page-container" aria-live="off"></main>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+  <div id="modal-root"></div>
+
+  <noscript>
+    <p style="padding:24px;color:#0f172a">需要启用 JavaScript 才能使用 LinguaDesk 翻译平台。</p>
+  </noscript>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+
+</html>

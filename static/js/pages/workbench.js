@@ -1,6 +1,6 @@
 import { CONFIG } from "../config.js";
 import { getDefaultTargetLang } from "../preferences.js";
-import { submitJavaTask, uploadFlaskImage } from "../api.js";
+import { submitJavaTask, uploadJavaImage } from "../api.js";
 import { getTask, subscribeTasks, upsertTask } from "../store.js";
 import {
   h,
@@ -656,29 +656,18 @@ export function createWorkbenchPage() {
     renderResult();
 
     try {
-      const data = await uploadFlaskImage(file, state.targetLang);
+      const data = await uploadJavaImage(file, state.targetLang);
       const status = getText(data.status).toLowerCase();
-      const taskId = getText(data.task_id);
+      const taskId = getText(data.taskId);
+      const result = getText(data.result);
 
-      if (status === "done" && data.from_cache === true) {
-        const task = upsertTask({
-          backend: "flask",
-          type: "image",
-          status: "done",
-          fileName: file.name,
-          sourceLang: state.sourceLang,
-          targetLang: state.targetLang,
-          result: getText(data.result),
-          meta: { fromCache: true },
-        });
-        state.activeTaskKey = task.key;
-      } else if (status === "pending") {
+      if (status === "pending" || status === "processing") {
         if (!taskId) {
-          throw new Error("Flask 接口未返回 task_id");
+          throw new Error("Java 接口未返回 taskId");
         }
 
         const task = upsertTask({
-          backend: "flask",
+          backend: "java",
           taskId,
           type: "image",
           status: "pending",
@@ -689,26 +678,26 @@ export function createWorkbenchPage() {
         state.activeTaskKey = task.key;
       } else if (status === "done") {
         const task = upsertTask({
-          backend: "flask",
+          backend: "java",
           taskId: taskId || null,
           type: "image",
           status: "done",
           fileName: file.name,
           sourceLang: state.sourceLang,
           targetLang: state.targetLang,
-          result: getText(data.result),
+          result,
         });
         state.activeTaskKey = task.key;
       } else if (status === "failed") {
         const message =
           getText(data.error) ||
-          getText(data.result) ||
+          result ||
           getText(data.message) ||
           "图片任务失败";
 
         if (taskId) {
           const task = upsertTask({
-            backend: "flask",
+            backend: "java",
             taskId,
             type: "image",
             status: "failed",
@@ -721,27 +710,33 @@ export function createWorkbenchPage() {
         } else {
           throw new Error(message);
         }
+
+        showToast(message, "error");
       } else {
         throw new Error("无法识别的图片任务响应状态");
       }
 
       state.localError = "";
-      showToast(
-        status === "done" && data.from_cache === true
-          ? "已从缓存返回图片翻译结果"
-          : "图片任务已提交",
-        "success"
-      );
+
+      if (status !== "failed") {
+        showToast(
+          status === "done" ? "图片翻译已完成" : "图片任务已提交",
+          "success"
+        );
+      }
     } catch (error) {
       console.error("提交图片翻译任务失败:", error);
       const failedTaskId =
-        error && error.payload && error.payload.task_id
-          ? String(error.payload.task_id)
+        error &&
+        error.payload &&
+        error.payload.data &&
+        error.payload.data.taskId
+          ? String(error.payload.data.taskId)
           : "";
 
       if (failedTaskId) {
         const task = upsertTask({
-          backend: "flask",
+          backend: "java",
           taskId: failedTaskId,
           type: "image",
           status: "failed",

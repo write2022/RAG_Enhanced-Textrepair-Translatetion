@@ -153,21 +153,21 @@ export async function getJavaTask(taskId) {
   return unwrapJavaResponse(payload);
 }
 
-export async function uploadFlaskImage(file, targetLang) {
+export async function uploadJavaImage(file, targetLang) {
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("target_lang", targetLang);
+  formData.append("targetLang", targetLang);
 
   const payload = await fetchJson(
-    `${CONFIG.flaskBase}/upload`,
+    `${CONFIG.javaBase}/api/task/upload`,
     {
       method: "POST",
       body: formData,
     },
-    "flask"
+    "java"
   );
 
-  return payload;
+  return unwrapJavaResponse(payload);
 }
 
 export async function getFlaskHistory() {
