@@ -156,30 +156,6 @@ def build_graph():
             "repair_applied": False,
         }
 
-    # 节点二：校验修补候选
-    def validate_repair(state: TranslationState):
-        original = state["original_text"]
-        repaired = (state.get("repaired_text") or "").strip()
-        confidence = state.get("confidence", 0)
-
-        # 基础校验失败，保留原文
-        if not repaired or confidence < 0.75:
-            return {
-                "final_text": original,
-                "repair_applied": False,
-            }
-
-        # 没有实际变化，也不视为修补
-        if repaired == original.strip():
-            return {
-                "final_text": original,
-                "repair_applied": False,
-            }
-
-        return {
-            "final_text": repaired,
-            "repair_applied": True,
-        }
 
     # 条件路由：不需要修补就直接结束
     def route_after_analysis(state: TranslationState):

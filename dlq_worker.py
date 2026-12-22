@@ -4,7 +4,7 @@ import os
 import re
 import config
 import database as db
-logger
+
 MQ_HOST = os.getenv("MQ_HOST", "localhost")
 MQ_PORT = int(os.getenv("MQ_PORT", "5672"))
 MQ_USER = os.getenv("MQ_USER", "guest")
