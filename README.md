@@ -138,6 +138,135 @@ flowchart LR
 
 请根据本地环境配置数据库连接、消息队列、Redis、模型 API 和 Embedding 服务参数。不要将 API Key、数据库密码等敏感信息提交到代码仓库。具体启动方式以仓库中的配置文件和各模块实际依赖为准。
 
+## Docker 容器部署
+
+项目提供了 Docker Compose 配置，用于容器化启动 **RabbitMQ、PostgreSQL（pgvector）和 Redis** 等基础设施服务。当前 `compose.yaml` 尚未将 Spring Boot Gateway、Python Consumer 和 Flask 前端打包为应用镜像，因此推荐采用“**Docker 运行基础设施 + 宿主机运行应用服务**”的部署方式。这样可以先使用容器管理有状态依赖，同时保留现有应用的启动和调试方式。
+
+### 环境准备
+
+- 已安装 Docker Engine 和 Docker Compose Plugin（或 Docker Desktop）。
+- 已安装 JDK 21、Maven，以及 Python 运行环境。
+- 已准备 SiliconFlow 和 DeepSeek API Key。
+- 已克隆本项目，并进入仓库根目录。
+
+### 1. 启动基础设施容器
+
+在项目根目录执行：
+
+```bash
+docker compose up -d
+```
+
+Compose 会启动以下服务：
+
+| 容器 | 镜像 | 宿主机端口 | 用途 |
+| --- | --- | --- | --- |
+| rabbitmq | `rabbitmq:3-management` | `5672`、`15672` | 异步消息队列及管理后台 |
+| pg | `pgvector/pgvector:pg15` | `5432` | PostgreSQL 数据库及向量检索 |
+| redis | `redis:7-alpine` | `6379` | 翻译结果缓存 |
+
+查看容器状态：
+
+```bash
+docker compose ps
+```
+
+查看服务日志：
+
+```bash
+docker compose logs -f rabbitmq postgres redis
+```
+
+服务启动后，可以通过以下地址检查基础设施：
+
+- RabbitMQ 管理后台：[`http://localhost:15672`](http://localhost:15672)，默认账号密码为 `guest / guest`。
+- PostgreSQL：`localhost:5432`，默认数据库为 `ai_project`，账号密码为 `postgres / 123456`。
+- Redis：`localhost:6379`。
+
+> **注意：** 上述账号密码是仓库当前开发环境配置，仅用于本地演示。部署到公网或共享服务器前，请修改数据库和 RabbitMQ 凭据，并同步修改 Java、Python 两侧的连接配置；不要直接暴露管理端口。
+
+### 2. 配置应用服务
+
+如果 Java 和 Python 服务运行在宿主机上，当前配置可通过端口映射连接容器：
+
+- Java Gateway：检查 `java-gateway/src/main/resources/application.yaml`，数据库地址为 `localhost:5432`，RabbitMQ 地址为 `localhost:5672`。
+- Python Worker：在仓库根目录配置 `.env`，填写 `PG_DSN`、`SILICON_API_KEY` 和 `DEEPSEEK_API_KEY` 等参数。当前 Python 代码中的 Redis 和 RabbitMQ 连接地址使用本机地址（`localhost` / `127.0.0.1`），与上述宿主机运行方式相匹配。
+
+请勿将真实 API Key 或生产环境密码提交到 Git 仓库。
+
+### 3. 初始化数据库与术语数据
+
+基础设施容器启动后，在宿主机的 Python 虚拟环境中执行：
+
+```bash
+python ingest.py
+```
+
+该脚本会执行数据库迁移，并导入 `kb_data/` 中的术语数据及其向量。若只需要初始化数据库表结构，可执行：
+
+```bash
+python -c "from database import run_migrations; run_migrations()"
+```
+
+### 4. 启动应用服务
+
+保持 Docker 容器运行，在项目根目录分别启动 Python Worker、死信处理 Worker 和 Flask 页面服务，并在 `java-gateway/` 目录启动 Java Gateway：
+
+```bash
+# 终端 1：Python 翻译任务消费者
+python consumer.py
+
+# 终端 2：死信队列持久化 Worker
+python dlq_worker.py
+
+# 终端 3：Flask 页面及历史/死信管理接口
+python app.py
+
+# 终端 4：进入 java-gateway 目录后启动
+mvn spring-boot:run
+```
+
+启动后访问：
+
+- 前端工作台：`http://127.0.0.1:5000`
+- Java Gateway：`http://localhost:8081`
+- RabbitMQ 管理后台：`http://localhost:15672`
+
+当前前端的文本和图片任务提交由 Java Gateway 处理；历史记录、死信列表及死信重投功能仍依赖 Flask 服务，因此不要在当前版本中关闭 Flask。
+
+### 5. 数据持久化与停止服务
+
+当前 Compose 为 PostgreSQL 和 Redis 配置了命名卷：
+
+- `pg_data`：保存 PostgreSQL 数据。
+- `redis_data`：保存 Redis 持久化数据。
+
+停止并移除容器（保留命名卷中的数据）：
+
+```bash
+docker compose down
+```
+
+重新启动：
+
+```bash
+docker compose up -d
+```
+
+如需**连同数据库和缓存数据一起删除**，才执行：
+
+```bash
+docker compose down -v
+```
+
+执行 `down -v` 会删除 Compose 管理的命名卷，请谨慎操作。
+
+### 容器化部署边界
+
+当前仓库的 Docker Compose 负责启动中间件依赖，应用服务仍按上述步骤在宿主机运行；仓库目前没有提供 Gateway、Python Worker 或 Flask 的应用镜像和 Dockerfile。因此，这不是“一条命令启动全部应用”的完整容器化方案。
+
+如果后续将应用服务也放入 Docker 容器，需要进一步补充各应用的 Dockerfile 和 Compose service，并同步调整服务间连接地址：容器之间应使用 Compose 服务名通信，而不是 `localhost`。此外，Java Gateway 接收的图片文件需要让 Python Worker 读取，两个容器必须挂载同一个共享目录或接入共享文件存储，否则图片 OCR 任务无法访问上传文件。
+
 ## 设计边界
 
 - Gateway 负责任务接入和消息发布，不承载 OCR、RAG 或大模型翻译逻辑。
