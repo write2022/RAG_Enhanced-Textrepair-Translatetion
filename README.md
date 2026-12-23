@@ -1,6 +1,7 @@
 # AI-Text-Processor｜全栈 AI 翻译系统
 
 ## 效果展示
+<img width="1279" height="707" alt="屏幕截图 2026-12-23 234733" src="https://github.com/user-attachments/assets/6909a347-0ddd-4010-9d3c-b4df3cd6e57f" />
 
 > 此处预留项目运行效果，后续可补充翻译工作台截图、文本翻译结果和图片 OCR 翻译结果。
 
