@@ -1,6 +1,9 @@
+const API_HOST = window.location.hostname;
+const API_PROTOCOL = window.location.protocol;
+
 export const CONFIG = Object.freeze({
-  javaBase: "http://localhost:8081",
-  flaskBase: "http://127.0.0.1:5000",
+  javaBase: `${API_PROTOCOL}//${API_HOST}:8081`,
+  flaskBase: `${API_PROTOCOL}//${API_HOST}:5000`,
   pollInterval: 2000,
   longRunningPolls: 15,
   maxPolls: 60,

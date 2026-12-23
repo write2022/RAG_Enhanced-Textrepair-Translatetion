@@ -4,6 +4,7 @@ from rag import ask
 import psycopg2
 import redis
 import hashlib
+import os
 
 from ocr import get_text
 from config import LANG_MAP
@@ -16,17 +17,17 @@ import requests
 from translation_graph import process_text
 
 r = redis.Redis(
-    host='localhost',
-    port=6379,
-    db=0,
+    host=os.getenv("REDIS_HOST", "localhost"),
+    port=int(os.getenv("REDIS_PORT", "6379")),
+    db=int(os.getenv("REDIS_DB", "0")),
     decode_responses=True
 )
 
-RABBITMQ_HOST = '127.0.0.1'
-RABBITMQ_PORT = 5672
-RABBITMQ_USER = 'guest'
-RABBITMQ_PASS = 'guest'
-VHOST = '/'
+RABBITMQ_HOST = os.getenv("MQ_HOST", "127.0.0.1")
+RABBITMQ_PORT = int(os.getenv("MQ_PORT", "5672"))
+RABBITMQ_USER = os.getenv("MQ_USER", "guest")
+RABBITMQ_PASS = os.getenv("MQ_PASS", "guest")
+VHOST = os.getenv("MQ_VHOST", "/")
 
 EXCHANGE_NAME = 'translate.exchange'
 TASK_QUEUE = 'translate.task'
@@ -341,7 +342,15 @@ def main():
     if not DEEPSEEK_API_KEY:
         raise SystemExit("请先设置环境变量 DEEPSEEK_API_KEY")
 
-    params = pika.ConnectionParameters("localhost")
+    credentials = pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASS)
+    params = pika.ConnectionParameters(
+        host=RABBITMQ_HOST,
+        port=RABBITMQ_PORT,
+        virtual_host=VHOST,
+        credentials=credentials,
+        heartbeat=600,
+        blocked_connection_timeout=300,
+    )
     conn = pika.BlockingConnection(params)
     channel = conn.channel()
 

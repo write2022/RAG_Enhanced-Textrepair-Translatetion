@@ -1,27 +1,23 @@
 server:
-  port: 8081  # 避免和 Python 的 Flask(5000) 冲突
-
+  port: ${SERVER_PORT:8081}
 spring:
   application:
     name: java-gateway
-
-  # 数据库配置（连你本地的 PostgreSQL）
   datasource:
-    url: jdbc:postgresql://localhost:5432/ai_project
-    username: postgres
-    password: 123456
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ai_project}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:123456}
     driver-class-name: org.postgresql.Driver
-
-  # RabbitMQ 配置（连你本地的 RabbitMQ）
   rabbitmq:
-    host: localhost
-    port: 5672
-    username: guest
-    password: guest
-    virtual-host: /
-
-# MyBatis 配置
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:guest}
+    password: ${SPRING_RABBITMQ_PASSWORD:guest}
+    virtual-host: ${SPRING_RABBITMQ_VIRTUAL_HOST:/}
+app:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:http://localhost:5000,http://127.0.0.1:5000}
 mybatis:
-  mapper-locations: classpath:mapper/*.xml  # 如果以后用 XML 写 SQL，放这里
+  mapper-locations: classpath:mapper/*.xml
   configuration:
-    map-underscore-to-camel-case: true      # 开启驼峰命名转换（数据库 task_id -> Java taskId）
+    map-underscore-to-camel-case: true

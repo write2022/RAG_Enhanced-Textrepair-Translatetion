@@ -30,9 +30,9 @@ CORS(app)
 #Flask 的惯例是：先创建 app 对象，再初始化所有依赖（数据库连接、Redis、配置等），最后注册路由。
 # 连接池，全局复用，避免每次请求都新建TCP连接
 redis_pool = redis.ConnectionPool(
-    host='localhost',
-    port=6379,
-    db=0,
+    host=os.getenv("REDIS_HOST", "localhost"),
+    port=int(os.getenv("REDIS_PORT", "6379")),
+    db=int(os.getenv("REDIS_DB", "0")),
     decode_responses=True,   # 返回字符串而非字节串，省去手动decode
     max_connections=10
 )
@@ -109,8 +109,10 @@ ROUTING_KEY = "translate"
 
 def _publish(task_id: str, source_text: str, target_lang: str,task_type: str = "text"):
     params = pika.ConnectionParameters(
-        host="localhost",
-        credentials=pika.PlainCredentials("guest", "guest"),
+        host=os.getenv("MQ_HOST", "localhost"),
+        port=int(os.getenv("MQ_PORT", "5672")),
+        virtual_host=os.getenv("MQ_VHOST", "/"),
+        credentials=pika.PlainCredentials(os.getenv("MQ_USER", "guest"), os.getenv("MQ_PASS", "guest")),
         heartbeat=600,
         blocked_connection_timeout=300
     )
@@ -361,4 +363,4 @@ def index():
 
 if __name__ == "__main__":
     # debug=False 关闭reloader，根除子进程搞坏连接的问题
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    app.run(host=os.getenv("FLASK_HOST", "0.0.0.0"), port=int(os.getenv("FLASK_PORT", "5000")), debug=False)
