@@ -1,11 +1,22 @@
 # AI-Text-Processor｜全栈 AI 翻译系统
 
 ## 效果展示
+
+普通英文段落翻译
 <img width="1279" height="707" alt="屏幕截图 2026-12-23 234733" src="https://github.com/user-attachments/assets/6909a347-0ddd-4010-9d3c-b4df3cd6e57f" />
+复杂长句翻译
+<img width="1280" height="705" alt="屏幕截图 2026-12-23 234947" src="https://github.com/user-attachments/assets/76c9bca7-0e98-40f1-87d7-d4276569764b" />
+图片缺失文本中文补全
+<img width="1280" height="703" alt="屏幕截图 2026-12-23 235313" src="https://github.com/user-attachments/assets/9d522325-2266-46f5-8165-b02fefda3501" />
+图片缺失文本英文补全
+<img width="1280" height="707" alt="屏幕截图 2026-12-23 235546" src="https://github.com/user-attachments/assets/0dee1f6b-6b24-408d-bd38-d78c373a1152" />
+学术与正式文本翻译
+<img width="1280" height="707" alt="屏幕截图 2026-12-23 235656" src="https://github.com/user-attachments/assets/e28d9114-ee33-4ce1-9b8a-9436292e3306" />
+翻译历史页面展示
+<img width="1279" height="705" alt="屏幕截图 2026-12-23 235734" src="https://github.com/user-attachments/assets/50386613-5f07-4140-afae-823f13df11ec" />
+死信展示
+<img width="1280" height="706" alt="屏幕截图 2026-12-23 235811" src="https://github.com/user-attachments/assets/d6f21e63-0707-4bc5-93be-ce145a7f038c" />
 
-> 此处预留项目运行效果，后续可补充翻译工作台截图、文本翻译结果和图片 OCR 翻译结果。
-
-<!-- 建议将效果截图放在此处，并使用相对路径引用，例如：![翻译工作台](docs/images/workbench.png) -->
 
 ## 项目简介
 
